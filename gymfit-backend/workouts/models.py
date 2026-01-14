@@ -2,6 +2,34 @@ from django.db import models
 from users.models import User
 
 
+class WorkoutVideo(models.Model):
+    """Workout videos for More Workout Journey section"""
+    
+    CATEGORY_CHOICES = [
+        ('WARM_UP', 'Warm Up'),
+        ('FULL_BODY', 'Full Body'),
+    ]
+    
+    name = models.CharField(max_length=200)
+    category = models.CharField(max_length=20, choices=CATEGORY_CHOICES)
+    video_url = models.URLField(help_text="YouTube video URL")
+    duration_minutes = models.IntegerField(help_text="Duration in minutes")
+    description = models.TextField(blank=True)
+    thumbnail_url = models.URLField(blank=True, null=True)
+    order = models.IntegerField(default=0, help_text="Display order")
+    is_active = models.BooleanField(default=True)
+    requires_premium = models.BooleanField(default=True, help_text="Requires paid membership")
+    
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    
+    class Meta:
+        ordering = ['category', 'order', 'name']
+    
+    def __str__(self):
+        return f"{self.get_category_display()} - {self.name}"
+
+
 class WorkoutPlan(models.Model):
     """Personalized workout plan for each user"""
     

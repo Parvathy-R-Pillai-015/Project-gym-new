@@ -13,9 +13,19 @@ User = get_user_model()
 @permission_classes([AllowAny])
 def register_view(request):
     """Register a new user"""
+    from django.utils import timezone
+    from datetime import timedelta
+    
     serializer = RegisterSerializer(data=request.data)
     if serializer.is_valid():
         user = serializer.save()
+        
+        # Set 5-day free trial for new users
+        user.trial_end_date = timezone.now() + timedelta(days=5)
+        user.subscription_status = 'TRIAL'
+        user.plan_type = 'FREE_TRIAL'
+        user.is_paid_member = False
+        user.save()
         
         # Generate JWT tokens
         refresh = RefreshToken.for_user(user)
@@ -107,8 +117,11 @@ def dashboard_view(request):
             'days_active': 15,  # TODO: Calculate from user activity
         },
         'membership': {
-            'type': 'Premium Membership',  # TODO: Get from memberships model
-            'days_remaining': 10,  # TODO: Calculate from membership
+            'type': user.plan_type.replace('_', ' ').title() if user.plan_type else 'Free Trial',
+            'days_remaining': user.days_remaining_in_trial() if user.subscription_status == 'TRIAL' else 0,
+            'status': user.subscription_status,
+            'is_trial': user.subscription_status == 'TRIAL',
+            'can_access_premium': user.can_access_premium_content(),
         },
         'fitness_profile': {
             'goal': user.fitness_goal or 'Not Set',
@@ -116,6 +129,7 @@ def dashboard_view(request):
             'target_weight': float(user.target_weight) if user.target_weight else None,
             'diet': user.dietary_preference or 'Not Set',
             'daily_calories': user.target_daily_calories or user.calculate_daily_calories(),
+            'target_timeline_days': user.target_timeline_days,
         }
     }
     

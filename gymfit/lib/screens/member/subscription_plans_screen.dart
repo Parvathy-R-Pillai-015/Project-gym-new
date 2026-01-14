@@ -20,20 +20,21 @@ class _SubscriptionPlansScreenState extends State<SubscriptionPlansScreen> {
       id: 1,
       name: 'Basic',
       description: 'Perfect for beginners',
-      price: 29.99,
+      price: 29.00,
       durationDays: 30,
       benefits: [
         'Access to gym equipment',
         'Locker room access',
         'Free fitness assessment',
         '1 guest pass per month',
+        'More Workout Journey videos',
       ],
     ),
     MembershipPlan(
       id: 2,
       name: 'Standard',
       description: 'Most popular choice',
-      price: 49.99,
+      price: 49.00,
       durationDays: 30,
       benefits: [
         'All Basic features',
@@ -47,7 +48,7 @@ class _SubscriptionPlansScreenState extends State<SubscriptionPlansScreen> {
       id: 3,
       name: 'Premium',
       description: 'Ultimate fitness experience',
-      price: 79.99,
+      price: 79.00,
       durationDays: 30,
       benefits: [
         'All Standard features',

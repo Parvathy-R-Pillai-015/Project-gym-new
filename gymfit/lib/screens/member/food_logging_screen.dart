@@ -15,7 +15,9 @@ class _FoodLoggingScreenState extends State<FoodLoggingScreen> {
   DailyFoodLog? _dailyLog;
   List<FoodItem> _allFoods = [];
   List<FoodItem> _filteredFoods = [];
+  List<Map<String, dynamic>> _weekHistory = [];
   bool _isLoading = true;
+  bool _showHistory = false;
   String _selectedCategory = 'ALL';
   final TextEditingController _searchController = TextEditingController();
 
@@ -23,6 +25,7 @@ class _FoodLoggingScreenState extends State<FoodLoggingScreen> {
   void initState() {
     super.initState();
     _loadData();
+    _loadWeekHistory();
   }
 
   Future<void> _loadData() async {
@@ -50,6 +53,23 @@ class _FoodLoggingScreenState extends State<FoodLoggingScreen> {
         );
       }
     }
+  }
+
+  Future<void> _loadWeekHistory() async {
+    try {
+      final history = await _nutritionService.getFoodLogHistory(days: 7);
+      setState(() {
+        _weekHistory = history;
+      });
+    } catch (e) {
+      print('Error loading history: $e');
+    }
+  }
+
+  void _toggleHistoryView() {
+    setState(() {
+      _showHistory = !_showHistory;
+    });
   }
 
   void _filterFoods(String query) {
@@ -133,6 +153,42 @@ class _FoodLoggingScreenState extends State<FoodLoggingScreen> {
     }
   }
 
+  Future<void> _addCustomFood() async {
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (context) => const _AddCustomFoodDialog(),
+    );
+
+    if (result != null) {
+      try {
+        await _nutritionService.addFoodToLog(
+          foodItemId: result['food_item_id'],
+          quantityG: result['quantity'],
+          mealType: result['mealType'],
+          customFoodData: result['custom_food_data'],
+        );
+
+        await _loadData();
+        await _loadWeekHistory();
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Added ${result['food_name']} (${result['calories']} cal) to your log'),
+              backgroundColor: Colors.green,
+            ),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Error: $e')),
+          );
+        }
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -140,14 +196,29 @@ class _FoodLoggingScreenState extends State<FoodLoggingScreen> {
         title: const Text('Daily Food Log'),
         actions: [
           IconButton(
+            icon: Icon(_showHistory ? Icons.today : Icons.history),
+            tooltip: _showHistory ? 'Today\'s Log' : 'View History',
+            onPressed: _toggleHistoryView,
+          ),
+          IconButton(
+            icon: const Icon(Icons.add_box),
+            tooltip: 'Add Custom Food',
+            onPressed: _addCustomFood,
+          ),
+          IconButton(
             icon: const Icon(Icons.refresh),
-            onPressed: _loadData,
+            onPressed: () {
+              _loadData();
+              _loadWeekHistory();
+            },
           ),
         ],
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
-          : SingleChildScrollView(
+          : _showHistory
+              ? _buildHistoryView()
+              : SingleChildScrollView(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -421,6 +492,7 @@ class _AddFoodDialogState extends State<_AddFoodDialog> {
   late double _quantity;
   String _mealType = 'SNACK';
   late int _calculatedCalories;
+  int _pieces = 1;
 
   @override
   void initState() {
@@ -436,6 +508,13 @@ class _AddFoodDialogState extends State<_AddFoodDialog> {
     });
   }
 
+  void _updateFromPieces() {
+    setState(() {
+      _quantity = widget.food.servingSizeG * _pieces;
+      _calculateNutrition();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
@@ -444,16 +523,46 @@ class _AddFoodDialogState extends State<_AddFoodDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Quantity (grams):'),
+          Text('Number of pieces/servings:'),
+          Row(
+            children: [
+              IconButton(
+                icon: const Icon(Icons.remove_circle_outline),
+                onPressed: _pieces > 1 ? () {
+                  setState(() {
+                    _pieces--;
+                    _updateFromPieces();
+                  });
+                } : null,
+              ),
+              Text(
+                '$_pieces',
+                style: Theme.of(context).textTheme.headlineMedium,
+              ),
+              IconButton(
+                icon: const Icon(Icons.add_circle_outline),
+                onPressed: () {
+                  setState(() {
+                    _pieces++;
+                    _updateFromPieces();
+                  });
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Text('Or adjust quantity (grams):'),
           Slider(
             value: _quantity,
             min: 10,
-            max: widget.food.servingSizeG * 5,
-            divisions: 50,
+            max: widget.food.servingSizeG * 10,
+            divisions: 100,
             label: _quantity.toStringAsFixed(0),
             onChanged: (value) {
               setState(() {
                 _quantity = value;
+                _pieces = (_quantity / widget.food.servingSizeG).round();
+                if (_pieces < 1) _pieces = 1;
                 _calculateNutrition();
               });
             },
@@ -496,6 +605,429 @@ class _AddFoodDialogState extends State<_AddFoodDialog> {
             });
           },
           child: const Text('Add'),
+        ),
+      ],
+    );
+  }
+}
+
+// History view widget methods
+extension on _FoodLoggingScreenState {
+  Widget _buildHistoryView() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Food Log History',
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Last 7 days of your food intake',
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: Colors.grey,
+            ),
+          ),
+          const SizedBox(height: 16),
+          
+          if (_weekHistory.isEmpty)
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Text(
+                  'No food log history yet',
+                  style: TextStyle(color: Colors.grey),
+                ),
+              ),
+            )
+          else
+            ListView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: _weekHistory.length,
+              itemBuilder: (context, index) {
+                final dayLog = _weekHistory[index];
+                final date = DateTime.parse(dayLog['date']);
+                final isToday = date.year == DateTime.now().year &&
+                    date.month == DateTime.now().month &&
+                    date.day == DateTime.now().day;
+                
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _formatDate(date),
+                                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                if (isToday)
+                                  Container(
+                                    margin: const EdgeInsets.only(top: 4),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: ThemeConfig.primaryColor,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: const Text(
+                                      'Today',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 10,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text(
+                                  '${dayLog['total_calories']} cal',
+                                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                                    color: ThemeConfig.secondaryColor,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                Text(
+                                  '${dayLog['food_count']} items',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            _buildNutrientChip(
+                              'Protein',
+                              '${dayLog['total_protein_g'].toStringAsFixed(0)}g',
+                              Colors.orange,
+                            ),
+                            const SizedBox(width: 8),
+                            _buildNutrientChip(
+                              'Carbs',
+                              '${dayLog['total_carbs_g'].toStringAsFixed(0)}g',
+                              Colors.blue,
+                            ),
+                            const SizedBox(width: 8),
+                            _buildNutrientChip(
+                              'Fats',
+                              '${dayLog['total_fats_g'].toStringAsFixed(0)}g',
+                              Colors.purple,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNutrientChip(String label, String value, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color.withOpacity(0.3)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              color: color,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(width: 4),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 12,
+              color: color,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _formatDate(DateTime date) {
+    final now = DateTime.now();
+    final yesterday = DateTime.now().subtract(const Duration(days: 1));
+    
+    if (date.year == now.year && date.month == now.month && date.day == now.day) {
+      return 'Today';
+    } else if (date.year == yesterday.year && 
+               date.month == yesterday.month && 
+               date.day == yesterday.day) {
+      return 'Yesterday';
+    } else {
+      final months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 
+                     'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      return '${date.day} ${months[date.month - 1]} ${date.year}';
+    }
+  }
+}
+
+class _AddCustomFoodDialog extends StatefulWidget {
+  const _AddCustomFoodDialog();
+
+  @override
+  State<_AddCustomFoodDialog> createState() => _AddCustomFoodDialogState();
+}
+
+class _AddCustomFoodDialogState extends State<_AddCustomFoodDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _foodNameController = TextEditingController();
+  final _servingSizeController = TextEditingController(text: '100');
+  final _caloriesPerServingController = TextEditingController();
+  final _quantityController = TextEditingController(text: '100');
+  String _mealType = 'SNACK';
+  int _calculatedCalories = 0;
+
+  @override
+  void dispose() {
+    _foodNameController.dispose();
+    _servingSizeController.dispose();
+    _caloriesPerServingController.dispose();
+    _quantityController.dispose();
+    super.dispose();
+  }
+
+  void _calculateCalories() {
+    final servingSize = double.tryParse(_servingSizeController.text) ?? 0;
+    final caloriesPerServing = int.tryParse(_caloriesPerServingController.text) ?? 0;
+    final quantity = double.tryParse(_quantityController.text) ?? 0;
+
+    if (servingSize > 0 && caloriesPerServing > 0 && quantity > 0) {
+      setState(() {
+        _calculatedCalories = ((caloriesPerServing * quantity) / servingSize).round();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Add Custom Food'),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Enter food details from package label:',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 16),
+              
+              // Food Name
+              TextFormField(
+                controller: _foodNameController,
+                decoration: const InputDecoration(
+                  labelText: 'Food Name *',
+                  hintText: 'e.g., Maggie Noodles, White Bread',
+                  border: OutlineInputBorder(),
+                ),
+                validator: (value) {
+                  if (value == null || value.isEmpty) {
+                    return 'Please enter food name';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+
+              // Serving Size
+              TextFormField(
+                controller: _servingSizeController,
+                decoration: const InputDecoration(
+                  labelText: 'Serving Size (grams) *',
+                  hintText: 'e.g., 100',
+                  border: OutlineInputBorder(),
+                ),
+                keyboardType: TextInputType.number,
+                onChanged: (_) => _calculateCalories(),
+                validator: (value) {
+                  if (value == null || value.isEmpty) {
+                    return 'Please enter serving size';
+                  }
+                  if (double.tryParse(value) == null) {
+                    return 'Please enter a valid number';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+
+              // Calories Per Serving
+              TextFormField(
+                controller: _caloriesPerServingController,
+                decoration: const InputDecoration(
+                  labelText: 'Calories per Serving *',
+                  hintText: 'e.g., 350',
+                  border: OutlineInputBorder(),
+                ),
+                keyboardType: TextInputType.number,
+                onChanged: (_) => _calculateCalories(),
+                validator: (value) {
+                  if (value == null || value.isEmpty) {
+                    return 'Please enter calories';
+                  }
+                  if (int.tryParse(value) == null) {
+                    return 'Please enter a valid number';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 16),
+
+              Text(
+                'How much did you eat?',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              const SizedBox(height: 8),
+
+              // Quantity Eaten
+              TextFormField(
+                controller: _quantityController,
+                decoration: const InputDecoration(
+                  labelText: 'Quantity Eaten (grams) *',
+                  hintText: 'e.g., 150',
+                  border: OutlineInputBorder(),
+                ),
+                keyboardType: TextInputType.number,
+                onChanged: (_) => _calculateCalories(),
+                validator: (value) {
+                  if (value == null || value.isEmpty) {
+                    return 'Please enter quantity';
+                  }
+                  if (double.tryParse(value) == null) {
+                    return 'Please enter a valid number';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 16),
+
+              // Calculated Calories Display
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: ThemeConfig.primaryColor.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Total Calories:',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    Text(
+                      '$_calculatedCalories cal',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        color: ThemeConfig.primaryColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // Meal Type
+              const Text('Meal Type:'),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                value: _mealType,
+                decoration: const InputDecoration(
+                  border: OutlineInputBorder(),
+                ),
+                items: const [
+                  DropdownMenuItem(value: 'BREAKFAST', child: Text('Breakfast')),
+                  DropdownMenuItem(value: 'LUNCH', child: Text('Lunch')),
+                  DropdownMenuItem(value: 'DINNER', child: Text('Dinner')),
+                  DropdownMenuItem(value: 'SNACK', child: Text('Snack')),
+                  DropdownMenuItem(value: 'MORNING_SNACK', child: Text('Morning Snack')),
+                  DropdownMenuItem(value: 'EVENING_SNACK', child: Text('Evening Snack')),
+                ],
+                onChanged: (value) {
+                  setState(() {
+                    _mealType = value!;
+                  });
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          onPressed: () async {
+            if (_formKey.currentState!.validate()) {
+              if (_calculatedCalories == 0) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Please fill all fields to calculate calories'),
+                  ),
+                );
+                return;
+              }
+
+              // Create a custom food item in the backend
+              final customFoodData = {
+                'name': _foodNameController.text,
+                'serving_size_g': double.parse(_servingSizeController.text),
+                'calories': int.parse(_caloriesPerServingController.text),
+                'quantity': double.parse(_quantityController.text),
+              };
+
+              Navigator.pop(context, {
+                'food_name': _foodNameController.text,
+                'food_item_id': -1, // Will be created on backend
+                'quantity': double.parse(_quantityController.text),
+                'mealType': _mealType,
+                'calories': _calculatedCalories,
+                'custom_food_data': customFoodData,
+              });
+            }
+          },
+          child: const Text('Add to Log'),
         ),
       ],
     );

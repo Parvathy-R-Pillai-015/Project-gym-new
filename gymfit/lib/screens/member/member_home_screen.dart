@@ -10,10 +10,12 @@ import 'package:gymfit/screens/member/my_diet_plans_screen.dart';
 import 'package:gymfit/screens/member/attendance_history_screen.dart';
 import 'package:gymfit/screens/member/notifications_screen.dart';
 import 'package:gymfit/screens/member/food_logging_screen.dart';
+import 'package:gymfit/screens/member/classes_screen.dart';
 import 'package:gymfit/screens/onboarding/onboarding_screen.dart';
 import 'package:gymfit/services/workout_service.dart';
 import 'package:gymfit/services/nutrition_service.dart';
 import 'package:gymfit/services/dashboard_service.dart';
+import 'package:gymfit/services/attendance_service.dart';
 import 'package:gymfit/models/workout.dart';
 import 'package:gymfit/models/nutrition.dart';
 import 'dart:html' as html;
@@ -29,7 +31,9 @@ class MemberHomeScreen extends StatefulWidget {
 class _MemberHomeScreenState extends State<MemberHomeScreen> {
   final DashboardService _dashboardService = DashboardService();
   final NutritionService _nutritionService = NutritionService();
+  final AttendanceService _attendanceService = AttendanceService();
   Map<String, dynamic>? _dashboardData;
+  Map<String, dynamic>? _attendanceData;
   int _dailyCalories = 0;
   bool _isLoading = true;
 
@@ -54,6 +58,15 @@ class _MemberHomeScreenState extends State<MemberHomeScreen> {
       } catch (e) {
         print('Error loading food log: $e');
         _dailyCalories = 0;
+      }
+      
+      // Load attendance stats
+      try {
+        final attendance = await _attendanceService.getAttendanceStats();
+        _attendanceData = attendance;
+      } catch (e) {
+        print('Error loading attendance: $e');
+        _attendanceData = null;
       }
       
       setState(() {
@@ -305,20 +318,8 @@ class _MemberHomeScreenState extends State<MemberHomeScreen> {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: _buildStatCard(
+                  child: _buildAttendanceCard(
                     context,
-                    'Days Active',
-                    '${stats['days_active'] ?? 15}',
-                    Icons.calendar_today,
-                    ThemeConfig.warningColor,
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const AttendanceHistoryScreen(),
-                        ),
-                      );
-                    },
                   ),
                 ),
               ],
@@ -356,14 +357,31 @@ class _MemberHomeScreenState extends State<MemberHomeScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            membership['type'] ?? 'Premium Membership',
+                            membership['type'] ?? 'Free Trial',
                             style: Theme.of(context).textTheme.titleLarge,
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            '${membership['days_remaining'] ?? 10} days remaining',
-                            style: Theme.of(context).textTheme.bodyMedium,
+                            membership['is_trial'] == true 
+                              ? '${membership['days_remaining'] ?? 0} days trial remaining'
+                              : '${membership['days_remaining'] ?? 0} days remaining',
+                            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                              color: membership['is_trial'] == true 
+                                ? ThemeConfig.warningColor 
+                                : Colors.grey[600],
+                            ),
                           ),
+                          if (membership['is_trial'] == true) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              'Upgrade for unlimited access',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: ThemeConfig.primaryColor,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -389,7 +407,7 @@ class _MemberHomeScreenState extends State<MemberHomeScreen> {
                               ),
                             );
                           },
-                          child: const Text('Renew'),
+                          child: Text(membership['is_trial'] == true ? 'Upgrade' : 'Renew'),
                         ),
                       ],
                     ),
@@ -431,11 +449,16 @@ class _MemberHomeScreenState extends State<MemberHomeScreen> {
                 ),
                 _buildActionCard(
                   context,
-                  'Book Class',
+                  'More Workout Journey',
                   Icons.calendar_month,
                   ThemeConfig.secondaryColor,
                   () {
-                    // TODO: Navigate to classes
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => ClassesScreen(),
+                      ),
+                    );
                   },
                 ),
                 _buildActionCard(
@@ -561,6 +584,10 @@ class _MemberHomeScreenState extends State<MemberHomeScreen> {
   }
 
   void _showWorkoutVideos(BuildContext context) {
+    // Check if user can access premium content
+    final canAccess = _dashboardData?['membership']?['can_access_premium'] ?? false;
+    final isTrial = _dashboardData?['membership']?['is_trial'] ?? false;
+    
     final workouts = [
       {'name': 'Single Leg Bridge', 'video': 'https://www.youtube.com/embed/AVAXhy6pl7o', 'duration': '15 min'},
       {'name': 'Jumping Jacks', 'video': 'https://www.youtube.com/embed/2W4ZNSwoW_4', 'duration': '10 min'},
@@ -619,6 +646,8 @@ class _MemberHomeScreenState extends State<MemberHomeScreen> {
                 padding: const EdgeInsets.all(16),
                 itemBuilder: (context, index) {
                   final workout = workouts[index];
+                  final isLocked = !canAccess;
+                  
                   return Card(
                     margin: const EdgeInsets.only(bottom: 12),
                     child: ListTile(
@@ -627,32 +656,64 @@ class _MemberHomeScreenState extends State<MemberHomeScreen> {
                         width: 60,
                         height: 60,
                         decoration: BoxDecoration(
-                          color: ThemeConfig.primaryColor.withOpacity(0.1),
+                          color: isLocked 
+                            ? Colors.grey.withOpacity(0.3)
+                            : ThemeConfig.primaryColor.withOpacity(0.1),
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        child: const Icon(
-                          Icons.play_circle_outline,
-                          color: ThemeConfig.primaryColor,
+                        child: Icon(
+                          isLocked ? Icons.lock_outline : Icons.play_circle_outline,
+                          color: isLocked ? Colors.grey : ThemeConfig.primaryColor,
                           size: 32,
                         ),
                       ),
                       title: Text(
                         workout['name']!,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 16,
+                          color: isLocked ? Colors.grey : null,
                         ),
                       ),
-                      subtitle: Text(
-                        'Duration: ${workout['duration']}',
-                        style: TextStyle(
-                          color: Colors.grey[600],
-                        ),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Duration: ${workout['duration']}',
+                            style: TextStyle(
+                              color: Colors.grey[600],
+                            ),
+                          ),
+                          if (isLocked) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              isTrial ? 'Upgrade to unlock' : 'Subscribe to unlock',
+                              style: TextStyle(
+                                color: ThemeConfig.primaryColor,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
-                      trailing: const Icon(Icons.chevron_right),
+                      trailing: Icon(
+                        isLocked ? Icons.lock : Icons.chevron_right,
+                        color: isLocked ? Colors.grey : null,
+                      ),
                       onTap: () {
-                        Navigator.of(context).pop(); // Close the workout list
-                        _showVideoPlayer(context, workout['name']!, workout['video']!);
+                        if (isLocked) {
+                          Navigator.of(context).pop();
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) => const SubscriptionPlansScreen(),
+                            ),
+                          );
+                        } else {
+                          Navigator.of(context).pop();
+                          _showVideoPlayer(context, workout['name']!, workout['video']!);
+                        }
                       },
                     ),
                   );
@@ -732,6 +793,21 @@ class _MemberHomeScreenState extends State<MemberHomeScreen> {
                     ),
                   ],
                 ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _buildProfileInfoTile(
+                        'Target Days',
+                        fitnessProfile?['target_timeline_days'] != null 
+                          ? '${fitnessProfile!['target_timeline_days']} days' 
+                          : (user.targetDays != null ? '${user.targetDays} days' : 'Not Set'),
+                        Icons.calendar_today,
+                      ),
+                    ),
+                    const Expanded(child: SizedBox()), // Empty space for alignment
+                  ],
+                ),
                 if (fitnessProfile?['daily_calories'] != null || user.targetDailyCalories != null) ...[
                   const SizedBox(height: 12),
                   Container(
@@ -754,6 +830,34 @@ class _MemberHomeScreenState extends State<MemberHomeScreen> {
                             fontWeight: FontWeight.bold,
                             fontSize: 16,
                             color: Theme.of(context).primaryColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                if (fitnessProfile?['target_timeline_days'] != null || user.targetDays != null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: ThemeConfig.warningColor.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.calendar_today,
+                          color: ThemeConfig.warningColor,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Target Timeline: ${fitnessProfile?['target_timeline_days'] ?? user.targetDays} days',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                            color: ThemeConfig.warningColor,
                           ),
                         ),
                       ],
@@ -880,6 +984,180 @@ class _MemberHomeScreenState extends State<MemberHomeScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildAttendanceCard(BuildContext context) {
+    if (_attendanceData == null) {
+      return _buildStatCard(
+        context,
+        'Days Active',
+        '...',
+        Icons.calendar_today,
+        ThemeConfig.warningColor,
+      );
+    }
+
+    final workoutDays = _attendanceData!['workout_days_completed'] ?? 0;
+    final targetDays = _attendanceData!['target_days'] ?? 90;
+    final percentage = _attendanceData!['attendance_percentage'] ?? 0.0;
+
+    return Card(
+      child: InkWell(
+        onTap: () {
+          _showAttendanceDetails(context);
+        },
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.all(16.0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Icon(Icons.calendar_today, color: ThemeConfig.warningColor, size: 28),
+                  Text(
+                    '${percentage.toStringAsFixed(0)}%',
+                    style: TextStyle(
+                      color: ThemeConfig.warningColor,
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '$workoutDays / $targetDays days',
+                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      color: ThemeConfig.warningColor,
+                      fontWeight: FontWeight.bold,
+                    ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Days Active',
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: percentage / 100,
+                  backgroundColor: Colors.grey[300],
+                  valueColor: AlwaysStoppedAnimation<Color>(ThemeConfig.warningColor),
+                  minHeight: 6,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showAttendanceDetails(BuildContext context) {
+    if (_attendanceData == null) return;
+
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Attendance Details'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildAttendanceRow(
+                'Target Days',
+                '${_attendanceData!['target_days']} days',
+                Icons.flag,
+              ),
+              _buildAttendanceRow(
+                'Days Completed',
+                '${_attendanceData!['workout_days_completed']} days',
+                Icons.check_circle,
+              ),
+              _buildAttendanceRow(
+                'Days Remaining',
+                '${_attendanceData!['days_remaining']} days',
+                Icons.hourglass_empty,
+              ),
+              _buildAttendanceRow(
+                'Current Streak',
+                '${_attendanceData!['current_streak']} days',
+                Icons.local_fire_department,
+              ),
+              _buildAttendanceRow(
+                'This Month',
+                '${_attendanceData!['monthly_workouts']} workouts',
+                Icons.calendar_month,
+              ),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: ThemeConfig.primaryColor.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.emoji_events, color: ThemeConfig.primaryColor),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _attendanceData!['progress_message'] ?? '',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: ThemeConfig.primaryColor,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(context);
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const AttendanceHistoryScreen(),
+                ),
+              );
+            },
+            child: const Text('View History'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAttendanceRow(String label, String value, IconData icon) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8.0),
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: Colors.grey[600]),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(label, style: const TextStyle(fontSize: 14)),
+          ),
+          Text(
+            value,
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+          ),
+        ],
       ),
     );
   }

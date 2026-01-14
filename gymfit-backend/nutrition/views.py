@@ -132,21 +132,48 @@ class DailyFoodLogViewSet(viewsets.ViewSet):
         food_item_id = request.data.get('food_item_id')
         quantity_g = request.data.get('quantity_g')
         meal_type = request.data.get('meal_type', 'SNACK')
+        custom_food_data = request.data.get('custom_food_data')
         
         # Validate
-        if not food_item_id or not quantity_g:
+        if not quantity_g:
             return Response(
-                {'error': 'food_item_id and quantity_g are required'},
+                {'error': 'quantity_g is required'},
                 status=status.HTTP_400_BAD_REQUEST
             )
         
-        try:
-            food_item = FoodItem.objects.get(id=food_item_id, is_active=True)
-        except FoodItem.DoesNotExist:
+        # Handle custom food (create on the fly)
+        if food_item_id == -1 and custom_food_data:
+            try:
+                # Create a custom food item for this user
+                food_item = FoodItem.objects.create(
+                    name=f"{custom_food_data['name']} (Custom)",
+                    category='SNACKS',
+                    dietary_type='VEGETARIAN',
+                    serving_size_g=custom_food_data['serving_size_g'],
+                    calories=custom_food_data['calories'],
+                    protein_g=0,
+                    carbs_g=0,
+                    fats_g=0,
+                    fiber_g=0,
+                )
+            except Exception as e:
+                return Response(
+                    {'error': f'Failed to create custom food: {str(e)}'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+        elif not food_item_id:
             return Response(
-                {'error': 'Food item not found'},
-                status=status.HTTP_404_NOT_FOUND
+                {'error': 'food_item_id is required'},
+                status=status.HTTP_400_BAD_REQUEST
             )
+        else:
+            try:
+                food_item = FoodItem.objects.get(id=food_item_id, is_active=True)
+            except FoodItem.DoesNotExist:
+                return Response(
+                    {'error': 'Food item not found'},
+                    status=status.HTTP_404_NOT_FOUND
+                )
         
         # Get or create nutrition log for today
         nutrition_log, created = NutritionLog.objects.get_or_create(

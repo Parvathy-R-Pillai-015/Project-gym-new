@@ -1,20 +1,30 @@
-my etire application is done with this same theam. i want to create a register page same as the above page-and also navigation adding using routes
-
-
-
-
-
-
-
-http://localhost:8080/#/home
-
-
-
-i am add the datas but rerun the project the data is removed
-
-
-
 ENS-RM2-001\SQLEXPRESS
+
+
+
+                                                                  Django-(backent):       python manage.py runserver
+             
+
+
+                                                                  flutter-(frontend):         flutter run -d chrome
+
+
+USERS
+-----
+paru@gmail.com
+
+Paru@123
+
+
+sree@gmail.com
+
+Sree@123
+
+
+vinu@gmail.com
+
+Vinu@123
+
 
 
 
@@ -23,11 +33,20 @@ ENS-RM2-001\SQLEXPRESS
 
 
 mysql
-
+........
 username  : root
 
 password   :gymfit123
 
+
+
+
+
+create super user:
+....................
+emailid : admin@gmail.com
+username:admin
+password:admin@123
 
  http://127.0.0.1:8000/admin
 

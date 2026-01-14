@@ -19,6 +19,8 @@ from django.urls import path, include
 from django.shortcuts import redirect
 from rest_framework.response import Response
 from rest_framework.decorators import api_view
+from workouts.attendance_views import get_attendance_stats
+from workouts.views import workout_videos_view
 
 def home_redirect(request):
     return redirect('/api/')
@@ -49,4 +51,7 @@ urlpatterns = [
     path('api/', api_root),
     path('api/auth/', include('users.urls')),
     path('api/nutrition/', include('nutrition.urls')),
+    path('api/progress/', include('progress.urls')),
+    path('api/attendance/', get_attendance_stats, name='attendance-stats'),
+    path('api/workout-videos/', workout_videos_view, name='workout-videos'),
 ]

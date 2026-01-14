@@ -246,4 +246,9 @@ class AuthProvider with ChangeNotifier {
       _setLoading(false);
     }
   }
+  
+  // Get authentication token
+  Future<String?> getToken() async {
+    return await _authService.getToken();
+  }
 }

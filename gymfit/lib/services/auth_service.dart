@@ -465,4 +465,9 @@ class AuthService {
       };
     }
   }
+  
+  // Get authentication token
+  Future<String?> getToken() async {
+    return await _apiService.getAuthToken();
+  }
 }

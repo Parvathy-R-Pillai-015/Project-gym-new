@@ -541,15 +541,23 @@ class NutritionService {
     required int foodItemId,
     required double quantityG,
     required String mealType,
+    Map<String, dynamic>? customFoodData,
   }) async {
     try {
+      final data = {
+        'food_item_id': foodItemId,
+        'quantity_g': quantityG,
+        'meal_type': mealType,
+      };
+      
+      // Add custom food data if provided
+      if (customFoodData != null) {
+        data['custom_food_data'] = customFoodData;
+      }
+      
       final response = await _apiService.post(
         '/nutrition/daily-log/',
-        data: {
-          'food_item_id': foodItemId,
-          'quantity_g': quantityG,
-          'meal_type': mealType,
-        },
+        data: data,
       );
       return response.data;
     } catch (e) {

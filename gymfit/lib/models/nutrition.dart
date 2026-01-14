@@ -166,9 +166,6 @@ class DailyFoodLog {
     );
   }
 }
-    };
-  }
-}
 
 class NutritionGoal {
   final int dailyCalories;
